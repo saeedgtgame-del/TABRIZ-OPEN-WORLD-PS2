@@ -181,7 +181,7 @@ static void draw_world(void) {
             box3(lane-5,road-ROAD_W*0.5f-7,48,7,1,rgba(190,178,143),rgba(190,178,143),rgba(190,178,143));
         }
     }
-    for(int ix=-2;ix<=2;ix++) for(int iy=-2;iy<=2;iy++) {
+    for(int ix=-1;ix<=1;ix++) for(int iy=-1;iy<=1;iy++) {
         float bx=(float)ix*BLOCK, by=(float)iy*BLOCK;
         if(ix==0 && iy==0) continue;
         box3(bx+105,by+105,145,145,75+(float)((ix*iy+8)%4)*22,
@@ -223,7 +223,7 @@ static void draw_hud(void) {
     rect(rgba(8,12,18),12,12,180,66);
     text_draw("TABRIZ CITY",23,22,2,rgba(240,240,235));
     text_draw("FREE ROAM",23,43,1,rgba(196,205,211));
-    draw_minimap();
+    if(show_map) draw_minimap();
     rect(rgba(8,12,18),12,400,205,435);
     text_draw("SPEED",22,410,2,rgba(235,235,230));
     {
