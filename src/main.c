@@ -71,7 +71,7 @@ static int pressed(u16 buttons,u16 mask) {
 static u16 read_pad(void) {
     struct padButtonStatus b;
     int state=padGetState(0,0);
-    if(state!=PAD_STATE_STABLE && state!=PAD_STATE_FINDCTP1) return 0xffff;
+    if(state!=PAD_STATE_STABLE) return 0xffff;
     if(padRead(0,0,&b)==0) return 0xffff;
     return b.btns;
 }
@@ -118,10 +118,17 @@ static void draw_menu(void) {
     text_draw("TABRIZ",52,48,6,rgba(245,245,238));
     text_draw("OPEN WORLD",56,100,3,rgba(210,55,60));
     text_draw("NO MISSIONS JUST EXPLORE",58,155,2,rgba(183,195,205));
-    rect(rgba(190,38,44),62,238,350,286);
-    rect(rgba(30,39,51),68,244,344,280);
-    text_draw("START GAME",95,253,2,rgba(250,250,245));
-    text_draw("FREE ROAM",95,300,2,rgba(180,190,202));
+    if(menu_choice==0) {
+        rect(rgba(190,38,44),62,238,350,286);
+        rect(rgba(30,39,51),68,244,344,280);
+        text_draw("START GAME",95,253,2,rgba(250,250,245));
+        text_draw("FREE ROAM",95,300,2,rgba(180,190,202));
+    } else {
+        rect(rgba(30,39,51),62,238,350,286);
+        rect(rgba(190,38,44),62,290,350,330);
+        text_draw("START GAME",95,253,2,rgba(180,190,202));
+        text_draw("FREE ROAM",95,302,2,rgba(250,250,245));
+    }
     text_draw("D PAD SELECT  X START",62,380,2,rgba(155,170,185));
 }
 static void draw_building(float sx,float sy,float w,float h,int seed) {
@@ -266,7 +273,13 @@ int main(int argc,char *argv[]) {
     SifInitRpc(0);
     dmaKit_init(D_CTRL_RELE_OFF,D_CTRL_MFD_OFF,D_CTRL_STS_UNSPEC,D_CTRL_STD_OFF,D_CTRL_RCYC_8,1<<DMA_CHANNEL_GIF);
     dmaKit_chan_init(DMA_CHANNEL_GIF);
-    padInit(0); padPortOpen(0,0,pad_buffer);
+    padInit(0);
+    padPortOpen(0,0,pad_buffer);
+    /* Let the controller finish its connection handshake before gameplay. */
+    for(int wait=0; wait<120; wait++) {
+        if(padGetState(0,0)==PAD_STATE_STABLE) break;
+        nopdelay();
+    }
     gs=gsKit_init_global();
     gs->Mode=GS_MODE_NTSC; gs->Width=SW; gs->Height=SH;
     gs->PSM=GS_PSM_CT32; gs->PSMZ=GS_PSMZ_24;
@@ -275,6 +288,8 @@ int main(int argc,char *argv[]) {
     while(1) {
         u16 b=read_pad();
         frame_no++;
+        /* Clear the back buffer every frame to prevent old geometry/trails. */
+        gsKit_clear(gs, rgba(7,10,16));
         if(scene==SCENE_LOADING) {
             if(loading<180) loading++;
             else scene=SCENE_MENU;
