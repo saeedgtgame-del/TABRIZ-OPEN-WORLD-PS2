@@ -6,6 +6,7 @@
 #include <dmaKit.h>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 #define SW 640
 #define SH 448
@@ -20,7 +21,7 @@ static char pad_buffer[256] __attribute__((aligned(64)));
 static GSGLOBAL *gs;
 static Scene scene = SCENE_LOADING;
 static float px = 1200.0f, py = 1200.0f, speed = 0.0f, heading = 0.0f;
-static float camx = 1200.0f, camy = 1200.0f;
+static float camx = 1200.0f, camy = 1200.0f, camera_yaw = 0.0f;
 static unsigned int frame_no = 0, loading = 0, day_phase = 0;
 static u16 old_buttons = 0xffff;
 static int show_map = 1, driving = 1;
@@ -45,7 +46,7 @@ static const u8 font[36][7] = {
 static u64 rgba(int r,int g,int b) { return GS_SETREG_RGBA(r,g,b,0x80); }
 static void rect(u64 c,float x1,float y1,float x2,float y2) {
     if (x2 <= x1 || y2 <= y1) return;
-    gsKit_prim_sprite(gs,c,x1,y1,x2,y2,2.0f,0);
+    gsKit_prim_sprite(gs,x1,y1,x2,y2,2,c);
 }
 static int glyph_index(char c) {
     if(c>='A'&&c<='Z') return c-'A';
@@ -132,44 +133,78 @@ static void draw_building(float sx,float sy,float w,float h,int seed) {
         for(float wx=sx+14;wx<sx+w-8;wx+=27)
             rect(rgba(40,61,73),wx,wy,wx+11,wy+14);
 }
+
+typedef struct { float x,y,z; } V3;
+typedef struct { float x,y,depth; int visible; } P3;
+static P3 project3d(V3 v) {
+    float dx=v.x-camx, dy=v.y-camy;
+    float sn=sinf(camera_yaw), cs=cosf(camera_yaw);
+    float right=dx*cs+dy*sn;
+    float forward=dx*sn-dy*cs;
+    P3 p; p.depth=forward; p.visible=(forward>35.0f);
+    if(!p.visible) { p.x=0; p.y=0; return p; }
+    p.x=320.0f+(right*300.0f/forward);
+    p.y=225.0f-((v.z-105.0f)*300.0f/forward);
+    if(p.x < -1200 || p.x > 1840 || p.y < -1000 || p.y > 1500) p.visible=0;
+    return p;
+}
+static void tri3(V3 a,V3 b,V3 c,u64 color) {
+    P3 pa=project3d(a), pb=project3d(b), pc=project3d(c);
+    if(!pa.visible||!pb.visible||!pc.visible) return;
+    gsKit_prim_triangle_3d(gs,pa.x,pa.y,1,pb.x,pb.y,1,pc.x,pc.y,1,color);
+}
+static void quad3(V3 a,V3 b,V3 c,V3 d,u64 color) {
+    tri3(a,b,c,color); tri3(a,c,d,color);
+}
+static void box3(float x,float y,float w,float d,float h,u64 top,u64 side1,u64 side2) {
+    V3 p[8];
+    p[0]=(V3){x,y,0}; p[1]=(V3){x+w,y,0}; p[2]=(V3){x+w,y+d,0}; p[3]=(V3){x,y+d,0};
+    p[4]=(V3){x,y,h}; p[5]=(V3){x+w,y,h}; p[6]=(V3){x+w,y+d,h}; p[7]=(V3){x,y+d,h};
+    quad3(p[4],p[5],p[6],p[7],top);
+    quad3(p[0],p[1],p[5],p[4],side1);
+    quad3(p[1],p[2],p[6],p[5],side2);
+    quad3(p[2],p[3],p[7],p[6],side1);
+    quad3(p[3],p[0],p[4],p[7],side2);
+}
 static void draw_world(void) {
-    float ox=camx-320.0f, oy=camy-224.0f;
-    rect(rgba(81,103,79),0,0,SW,SH);
-    /* City blocks, local roads, sidewalks. */
-    for(int ix=-2;ix<5;ix++) for(int iy=-2;iy<5;iy++) {
-        float wx=(float)ix*BLOCK, wy=(float)iy*BLOCK;
-        float sx=wx-ox, sy=wy-oy;
-        if(sx>SW||sy>SH||sx+BLOCK<0||sy+BLOCK<0) continue;
-        rect(rgba(115,111,94),sx+ROAD_W,sy+ROAD_W,sx+BLOCK-8,sy+BLOCK-8);
-        draw_building(sx+ROAD_W+24,sy+ROAD_W+22,112,118,ix*7+iy*3+2);
-        draw_building(sx+ROAD_W+175,sy+ROAD_W+145,126,150,ix*5+iy*9+4);
-        draw_building(sx+ROAD_W+325,sy+ROAD_W+32,35,90,ix*3+iy*2+1);
+    /* Real perspective-projected 3D ground and city blocks. */
+    quad3((V3){-1800,-1800,0},(V3){4200,-1800,0},(V3){4200,4200,0},(V3){-1800,4200,0},rgba(72,91,67));
+    for(int i=-3;i<=3;i++) {
+        float road=(float)i*BLOCK;
+        quad3((V3){road-ROAD_W*0.5f,-1800,1},(V3){road+ROAD_W*0.5f,-1800,1},
+              (V3){road+ROAD_W*0.5f,4200,1},(V3){road-ROAD_W*0.5f,4200,1},rgba(49,53,58));
+        quad3((V3){-1800,road-ROAD_W*0.5f,1},(V3){4200,road-ROAD_W*0.5f,1},
+              (V3){4200,road+ROAD_W*0.5f,1},(V3){-1800,road+ROAD_W*0.5f,1},rgba(49,53,58));
+        for(int k=-3;k<=3;k++) {
+            float lane=(float)k*BLOCK;
+            box3(road-ROAD_W*0.5f-7,lane-5,7,48,1,rgba(190,178,143),rgba(190,178,143),rgba(190,178,143));
+            box3(lane-5,road-ROAD_W*0.5f-7,48,7,1,rgba(190,178,143),rgba(190,178,143),rgba(190,178,143));
+        }
     }
-    /* Road grid over blocks. */
-    for(int ix=-2;ix<6;ix++) {
-        float x=(float)ix*BLOCK-ox;
-        rect(rgba(48,52,57),x,0,x+ROAD_W,SH);
-        rect(rgba(158,149,127),x+ROAD_W-5,0,x+ROAD_W,SH);
-        for(float y=20;y<SH;y+=68) rect(rgba(207,194,158),x+ROAD_W*0.52f,y,x+ROAD_W*0.52f+3,y+28);
+    for(int ix=-2;ix<=2;ix++) for(int iy=-2;iy<=2;iy++) {
+        float bx=(float)ix*BLOCK, by=(float)iy*BLOCK;
+        if(ix==0 && iy==0) continue;
+        box3(bx+105,by+105,145,145,75+(float)((ix*iy+8)%4)*22,
+             rgba(125,111,88),rgba(91,79,67),rgba(110,95,76));
+        box3(bx+285,by+245,105,125,105+(float)((ix-iy+8)%3)*28,
+             rgba(139,121,94),rgba(100,84,68),rgba(119,100,78));
     }
-    for(int iy=-2;iy<6;iy++) {
-        float y=(float)iy*BLOCK-oy;
-        rect(rgba(48,52,57),0,y,SW,y+ROAD_W);
-        rect(rgba(158,149,127),0,y+ROAD_W-5,SW,y+ROAD_W);
-        for(float x=20;x<SW;x+=68) rect(rgba(207,194,158),x,y+ROAD_W*0.52f,x+28,y+ROAD_W*0.52f+3);
-    }
+    /* A taller landmark tower in the distant skyline. */
+    box3(1330,760,58,58,255,rgba(174,157,126),rgba(119,105,88),rgba(144,125,100));
+    box3(1344,774,30,30,300,rgba(190,48,49),rgba(135,36,39),rgba(158,40,43));
 }
 static void draw_player(void) {
-    float cx=320, cy=224;
-    rect(rgba(10,12,15),cx-15,cy-24,cx+15,cy+24);
-    rect(rgba(192,35,43),cx-12,cy-22,cx+12,cy+22);
-    rect(rgba(45,69,82),cx-9,cy-12,cx+9,cy+7);
-    rect(rgba(240,218,165),cx-8,cy-19,cx-3,cy-16);
-    rect(rgba(240,218,165),cx+3,cy-19,cx+8,cy-16);
-    rect(rgba(20,22,24),cx-16,cy-16,cx-12,cy-8);
-    rect(rgba(20,22,24),cx+12,cy-16,cx+16,cy-8);
-    rect(rgba(20,22,24),cx-16,cy+10,cx-12,cy+18);
-    rect(rgba(20,22,24),cx+12,cy+10,cx+16,cy+18);
+    float sn=sinf(heading), cs=cosf(heading);
+    V3 p[8];
+    float lx[8]={-13,13,13,-13,-13,13,13,-13};
+    float ly[8]={-24,-24,24,24,-24,-24,24,24};
+    float lz[8]={2,2,2,2,13,13,13,13};
+    for(int i=0;i<8;i++) p[i]=(V3){px+lx[i]*cs+ly[i]*sn,py-lx[i]*sn+ly[i]*cs,lz[i]};
+    quad3(p[4],p[5],p[6],p[7],rgba(198,32,42));
+    quad3(p[0],p[1],p[5],p[4],rgba(170,25,34));
+    quad3(p[1],p[2],p[6],p[5],rgba(215,39,47));
+    quad3(p[2],p[3],p[7],p[6],rgba(170,25,34));
+    quad3(p[3],p[0],p[4],p[7],rgba(185,30,40));
 }
 static void draw_minimap(void) {
     rect(rgba(8,12,17),510,12,628,118);
@@ -211,8 +246,8 @@ static void update_game(u16 b) {
         if(speed<0.0f) speed=0.0f;
         if(!(b&PAD_LEFT)) heading-=0.035f;
         if(!(b&PAD_RIGHT)) heading+=0.035f;
-        px+=speed*heading*1.7f;
-        py-=speed;
+        px+=sinf(heading)*speed;
+        py-=cosf(heading)*speed;
     } else {
         if(!(b&PAD_LEFT)) px-=2.2f;
         if(!(b&PAD_RIGHT)) px+=2.2f;
@@ -221,7 +256,9 @@ static void update_game(u16 b) {
     }
     if(px<80)px=80; if(px>WORLD_W-80)px=WORLD_W-80;
     if(py<80)py=80; if(py>WORLD_H-80)py=WORLD_H-80;
-    camx+=(px-camx)*0.12f; camy+=(py-camy)*0.12f;
+    camx+=(px-sinf(heading)*250.0f-camx)*0.12f;
+    camy+=(py+cosf(heading)*250.0f-camy)*0.12f;
+    camera_yaw+=(heading-camera_yaw)*0.12f;
     day_phase=(day_phase+1)%36000;
 }
 int main(int argc,char *argv[]) {
