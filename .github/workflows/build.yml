@@ -17,8 +17,7 @@ jobs:
         run: apk add --no-cache make git cmake pkgconf
       - name: Build gsKit and dmaKit
         run: |
-          git clone --depth 1 https://github.com/ps2dev/gsKit.git "$GSKIT"
-          cd "$GSKIT"
+          test -f "$GSKIT/CMakeLists.txt"
           cmake -S "$GSKIT" -B "$GSKIT/build" \
             -DCMAKE_TOOLCHAIN_FILE="$PS2SDK/ps2dev.cmake" \
             -DCMAKE_INSTALL_PREFIX="$PS2SDK/ports" \
@@ -27,7 +26,6 @@ jobs:
             -DCMAKE_PREFIX_PATH="$PS2SDK/ports" \
             -DBUILD_EXAMPLES=
           cmake --build "$GSKIT/build" --target install
-          cd "$GITHUB_WORKSPACE"
       - name: Build
         run: |
           echo "PS2SDK=$PS2SDK"
