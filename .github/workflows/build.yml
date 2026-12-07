@@ -15,17 +15,19 @@ jobs:
         uses: actions/checkout@v4
       - name: Install build utilities
         run: apk add --no-cache make git cmake pkgconf
-      - name: Build gsKit and dmaKit
+      - name: Fetch and build gsKit
         run: |
-          test -f "$GSKIT/CMakeLists.txt"
-          cmake -S "$GSKIT" -B "$GSKIT/build" \
+          rm -rf /tmp/gsKit
+          git clone --depth 1 --recurse-submodules https://github.com/ps2dev/gsKit.git /tmp/gsKit
+          test -f /tmp/gsKit/CMakeLists.txt
+          cmake -S /tmp/gsKit -B /tmp/gsKit/build \
             -DCMAKE_TOOLCHAIN_FILE="$PS2SDK/ps2dev.cmake" \
             -DCMAKE_INSTALL_PREFIX="$PS2SDK/ports" \
             -DBUILD_SHARED_LIBS=OFF \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$PS2SDK/ports" \
-            -DBUILD_EXAMPLES=
-          cmake --build "$GSKIT/build" --target install
+            -DBUILD_EXAMPLES=OFF
+          cmake --build /tmp/gsKit/build --target install
       - name: Build
         run: |
           echo "PS2SDK=$PS2SDK"
