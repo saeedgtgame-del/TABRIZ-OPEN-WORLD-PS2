@@ -1,6 +1,7 @@
 #include <tamtypes.h>
 #include <kernel.h>
 #include <sifrpc.h>
+#include <loadfile.h>
 #include <libpad.h>
 #include <gsKit.h>
 #include <dmaKit.h>
@@ -271,6 +272,8 @@ static void update_game(u16 b) {
 int main(int argc,char *argv[]) {
     (void)argc; (void)argv;
     SifInitRpc(0);
+    SifLoadModule("rom0:SIO2MAN", 0, NULL);
+    SifLoadModule("rom0:PADMAN", 0, NULL);
     dmaKit_init(D_CTRL_RELE_OFF,D_CTRL_MFD_OFF,D_CTRL_STS_UNSPEC,D_CTRL_STD_OFF,D_CTRL_RCYC_8,1<<DMA_CHANNEL_GIF);
     dmaKit_chan_init(DMA_CHANNEL_GIF);
     padInit(0);
@@ -283,7 +286,10 @@ int main(int argc,char *argv[]) {
     gs=gsKit_init_global();
     gs->Mode=GS_MODE_NTSC; gs->Width=SW; gs->Height=SH;
     gs->PSM=GS_PSM_CT32; gs->PSMZ=GS_PSMZ_24;
-    gsKit_init_screen(gs); gsKit_set_clamp(gs,GS_CMODE_CLAMP);
+    gsKit_init_screen(gs);
+    gsKit_mode_switch(gs, GS_ONESHOT);
+    gsKit_set_clamp(gs,GS_CMODE_CLAMP);
+    gsKit_set_test(gs, GS_ZTEST_OFF);
 
     while(1) {
         u16 b=read_pad();
@@ -305,6 +311,7 @@ int main(int argc,char *argv[]) {
             draw_hud();
         }
         old_buttons=b;
+        gsKit_queue_exec(gs);
         gsKit_sync_flip(gs);
     }
     return 0;
