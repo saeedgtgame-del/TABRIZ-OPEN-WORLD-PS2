@@ -278,7 +278,7 @@ int main(int argc,char *argv[]) {
     /* Let the controller finish its connection handshake before gameplay. */
     for(int wait=0; wait<120; wait++) {
         if(padGetState(0,0)==PAD_STATE_STABLE) break;
-        nopdelay();
+        for(volatile int spin=0; spin<10000; spin++) { }
     }
     gs=gsKit_init_global();
     gs->Mode=GS_MODE_NTSC; gs->Width=SW; gs->Height=SH;
