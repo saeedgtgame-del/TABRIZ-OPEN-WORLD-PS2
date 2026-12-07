@@ -13,6 +13,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Install build utility
+        run: apk add --no-cache make
       - name: Build
         run: |
           echo "PS2SDK=$PS2SDK"
